@@ -7,7 +7,7 @@ Official Rust client for the [Anser](https://github.com/ca-x/anser) v1 notificat
 Requires Rust 1.94 or newer and a running Anser server.
 
 ```sh
-cargo add anser-sdk@0.2.0
+cargo add anser-sdk@0.3.0
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -71,3 +71,12 @@ Use `send_speech` with a global administrator credential and an OpenAI-compatibl
 The Rust client retries eligible operations within a bounded deadline. Each logical send reuses one idempotency key across attempts. Use `SendOptions::idempotency_key` with `send_with_options` or `publish_with_options` to persist the key across process restarts. It also exposes native inbox, session, pairing, TOTP, and LazyCat device APIs. Those endpoints can require a signed-in user or administrator. Server idempotency defaults to a 24-hour window per key.
 
 [Anser documentation](https://ca-x.github.io/anser/?lang=en#sdk) · [简体中文使用说明](https://ca-x.github.io/anser/?lang=zh-CN#sdk)
+
+## Named routes (Anser 0.15+)
+
+List route names with a global send credential. Use a named route instead of explicit channels or a topic. A missing route or unsupported server returns an error, never a default delivery.
+
+```rust
+client.route_names(&anser_sdk::PageOptions::default()).await?;
+client.send_to_route("ops", &message).await?;
+```
