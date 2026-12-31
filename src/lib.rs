@@ -392,6 +392,72 @@ impl Client {
         self.execute(request, true).await
     }
 
+    /// Follow messages and mutable-state changes with independent cursors.
+    pub async fn sync_inbox(
+        &self,
+        options: &PageOptions,
+        revision: Option<i64>,
+        wait: bool,
+    ) -> Result<InboxSync, Error> {
+        let mut request = self
+            .request(Method::GET, &["inbox"], true)?
+            .query(&[("wait", wait)]);
+        if let Some(revision) = revision {
+            request = request.query(&[("revision", revision)]);
+        }
+        self.execute(with_page(request, options), true).await
+    }
+
+    pub async fn search_inbox(
+        &self,
+        query: &str,
+        options: &PageOptions,
+    ) -> Result<Page<InboxItem>, Error> {
+        let request = self
+            .request(Method::GET, &["inbox", "search"], true)?
+            .query(&[("q", query)]);
+        self.execute(with_page(request, options), true).await
+    }
+
+    pub async fn patch_inbox(&self, ids: &[i64], flags: &InboxFlags) -> Result<(), Error> {
+        #[derive(Serialize)]
+        struct Patch<'a> {
+            ids: &'a [i64],
+            #[serde(flatten)]
+            flags: &'a InboxFlags,
+        }
+        let request = self
+            .request(Method::POST, &["inbox", "state"], true)?
+            .json(&Patch { ids, flags });
+        self.execute(request, false).await
+    }
+
+    pub async fn device_groups(&self) -> Result<Page<DeviceGroup>, Error> {
+        let request = self.request(Method::GET, &["auth", "device-groups"], true)?;
+        self.execute(request, true).await
+    }
+
+    /// Address paired devices and group selectors using a stable retry key.
+    pub async fn send_devices(
+        &self,
+        clients: &[String],
+        message: &Message,
+        key: &str,
+    ) -> Result<InboxReceipt, Error> {
+        #[derive(Serialize)]
+        struct Devices<'a> {
+            clients: &'a [String],
+        }
+        let request = self
+            .request(Method::POST, &["inbox", "send"], true)?
+            .header("Idempotency-Key", idempotency_header(key)?)
+            .json(&InboxWire {
+                recipient: Devices { clients },
+                message,
+            });
+        self.execute(request, true).await
+    }
+
     pub async fn mark_inbox_read(&self, id: i64) -> Result<(), Error> {
         let request = self.request(Method::POST, &["inbox", &id.to_string(), "read"], true)?;
         self.execute(request, false).await
@@ -520,7 +586,57 @@ fn with_page(mut request: RequestBuilder, options: &PageOptions) -> RequestBuild
 }
 
 #[derive(Clone, Deserialize)]
+pub struct DeviceGroup {
+    pub id: String,
+    pub name: String,
+    pub revision: i64,
+    pub clients: Vec<String>,
+    pub active: usize,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InboxSync {
+    #[serde(flatten)]
+    pub page: Page<InboxItem>,
+    pub changes: Option<InboxChanges>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InboxChanges {
+    pub revision: i64,
+    pub reset: bool,
+    pub more: bool,
+    pub items: Vec<InboxChange>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InboxChange {
+    pub id: i64,
+    pub revision: i64,
+    pub deleted: bool,
+    pub read_at: Option<i64>,
+    pub starred: Option<bool>,
+    pub archived: Option<bool>,
+    pub pinned: Option<bool>,
+}
+
+#[derive(Debug, Serialize, Default)]
+pub struct InboxFlags {
+    pub read: Option<bool>,
+    pub starred: Option<bool>,
+    pub archived: Option<bool>,
+    pub pinned: Option<bool>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 pub struct InboxItem {
+    #[serde(default)]
+    pub starred: bool,
+    #[serde(default)]
+    pub archived: bool,
+    #[serde(default)]
+    pub pinned: bool,
+    pub interaction_id: Option<String>,
     pub id: i64,
     pub audio_path: Option<String>,
     pub from_username: Option<String>,
@@ -638,8 +754,8 @@ struct PairOptionsWire<'a> {
 }
 
 #[derive(Serialize)]
-struct InboxWire<'a> {
-    recipient: &'a str,
+struct InboxWire<'a, T> {
+    recipient: T,
     #[serde(flatten)]
     message: &'a Message,
 }

@@ -489,3 +489,27 @@ async fn named_delivery_uses_a_distinct_endpoint() {
     assert!(requests[1].headers.starts_with("POST /v1/routes/ops/send "));
     assert!(header(&requests[1], "idempotency-key").is_some());
 }
+
+#[tokio::test]
+async fn inbox_sync_keeps_independent_revision() {
+    let (base, request) = mock::serve("200 OK", "", r#"{"items":[],"next_cursor":"43","changes":{"revision":92,"more":false,"reset":false,"items":[{"id":1,"revision":92,"deleted":true}]}}"#).await;
+    let response = fixture_client(base.as_str())
+        .sync_inbox(
+            &PageOptions {
+                cursor: Some("43".into()),
+                limit: None,
+            },
+            Some(91),
+            true,
+        )
+        .await
+        .unwrap();
+    assert!(response.changes.unwrap().items[0].deleted);
+    assert!(
+        request
+            .await
+            .unwrap()
+            .headers
+            .starts_with("GET /v1/inbox?wait=true&revision=91&cursor=43 ")
+    );
+}

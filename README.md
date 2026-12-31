@@ -7,7 +7,7 @@ Official Rust client for the [Anser](https://github.com/ca-x/anser) v1 notificat
 Requires Rust 1.94 or newer and a running Anser server.
 
 ```sh
-cargo add anser-sdk@0.3.0
+cargo add anser-sdk@0.4.0
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -80,3 +80,7 @@ List route names with a global send credential. Use a named route instead of exp
 client.route_names(&anser_sdk::PageOptions::default()).await?;
 client.send_to_route("ops", &message).await?;
 ```
+
+### Inbox synchronization (Anser 0.20+)
+
+`sync_inbox(&page, revision, wait)` returns the message page and optional state changes. Persist `page.next_cursor` and `changes.revision` together **after** applying a page. On `reset`, discard stale state and start without either cursor. Use `search_inbox` to retrieve older messages and `patch_inbox` for 1–100 IDs. A global admin can list `device_groups()` and mix group IDs with paired IDs in `send_devices(&ids, &message, key)`. Reuse the same key only when retrying the same send.
