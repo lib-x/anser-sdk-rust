@@ -11,6 +11,8 @@ use reqwest::{Method, RequestBuilder, Url};
 use serde::{Deserialize, Serialize};
 pub use types::*;
 
+mod interactions;
+pub use interactions::*;
 mod transport;
 mod types;
 
@@ -637,6 +639,7 @@ pub struct InboxItem {
     #[serde(default)]
     pub pinned: bool,
     pub interaction_id: Option<String>,
+    pub interaction_status: Option<InteractionStatus>,
     pub id: i64,
     pub audio_path: Option<String>,
     pub from_username: Option<String>,

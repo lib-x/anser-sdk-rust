@@ -119,6 +119,12 @@ impl Client {
     }
 
     async fn send_once<T: DeserializeOwned>(&self, request: Request) -> Result<T, Error> {
+        let response = self.checked_response(request).await?;
+        let bytes = bounded_body(response).await?;
+        let body: &[u8] = if bytes.is_empty() { b"null" } else { &bytes };
+        serde_json::from_slice(body).map_err(|_| Error::InvalidResponse)
+    }
+    pub(crate) async fn checked_response(&self, request: Request) -> Result<Response, Error> {
         let response = self.http.execute(request).await.map_err(transport_error)?;
         let status = response.status();
         if !status.is_success() {
@@ -138,9 +144,7 @@ impl Client {
             error.retry_after = retry_after;
             return Err(error.into());
         }
-        let bytes = bounded_body(response).await?;
-        let body: &[u8] = if bytes.is_empty() { b"null" } else { &bytes };
-        serde_json::from_slice(body).map_err(|_| Error::InvalidResponse)
+        Ok(response)
     }
 }
 

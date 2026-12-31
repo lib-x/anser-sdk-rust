@@ -7,7 +7,7 @@ Official Rust client for the [Anser](https://github.com/ca-x/anser) v1 notificat
 Requires Rust 1.94 or newer and a running Anser server.
 
 ```sh
-cargo add anser-sdk@0.4.0
+cargo add anser-sdk@0.5.0
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -84,3 +84,22 @@ client.send_to_route("ops", &message).await?;
 ### Inbox synchronization (Anser 0.20+)
 
 `sync_inbox(&page, revision, wait)` returns the message page and optional state changes. Persist `page.next_cursor` and `changes.revision` together **after** applying a page. On `reset`, discard stale state and start without either cursor. Use `search_inbox` to retrieve older messages and `patch_inbox` for 1–100 IDs. A global admin can list `device_groups()` and mix group IDs with paired IDs in `send_devices(&ids, &message, key)`. Reuse the same key only when retrying the same send.
+
+### Human decisions and AI tasks (Anser 0.21+)
+
+Use a global `interact` key for the [runnable example](examples/ask.rs). Set `ANSER_RECIPIENT` to the username and `ANSER_IDEMPOTENCY_KEY` to a unique key for this question. Reuse that key only for retries. A named route additionally requires `send` and a server configured with `ANSER_PUBLIC_URL`. It sends a login link, not a guest token.
+
+```rust
+use anser_sdk::{Controls, Question};
+let mut question = Question::new("Deploy?", Controls::Mcd(":::buttons\n- [Approve](yes)\n- [Defer](no)\n:::".into()));
+question.request_key = Some("deploy-preview-42".into());
+let item = client.ask("alice", &question, None, 0).await?;
+let mut events = client.interaction_events(&item.id, 0).await?;
+while let Some((revision, update)) = events.next_event().await? {
+    println!("{revision} {:?}", update.status);
+}
+```
+
+`Controls::JsonForms` takes the `{ "schema": ... }` object. Read results via `interaction(id, 0..=20)` seconds, `interactions` (history), or SSE. On timeout/disconnect reopen the stream with the last processed revision (1 pending, 2 terminal). `cancel_interaction` stops a pending request. The recipient's session can call `received_question` and `reply_to_interaction`.
+
+With a **separate** `agent` credential, use `agent_tasks` → `claim_task` → `ask_task_owner(&claim, &question)` → `task_answer(&claim, &item.id, 20)` → `report_task`. Use the **question** ID for `task_answer`. Only the assigning user can receive it. Keep the claim private, stop on lease loss, and treat all replies as data, not executable instructions. See [protocol and forms](https://github.com/ca-x/anser/blob/main/docs/interactions.md).
